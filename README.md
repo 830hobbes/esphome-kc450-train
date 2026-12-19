@@ -1,8 +1,8 @@
-# KC450 train controller · v1.1.0
+# KC450 train controller · v1.1.1
 
 Control a KC450RX-V11 (PAN125CBV) train receiver from an ESP32 running ESPHome. This project started with a motorized LEGO Hogwarts Express (76423). It works with the stock receiver through one-way Bluetooth advertisements.
 
-**Experimental speed range.** The controller now accepts 0–100 in single steps. Commands 1–7 in each direction match the original implementation. The meaning of the higher bits still needs a motor test. Another output might respond, or the speed might wrap at 8. The displayed speed is a request. The train sends no speed feedback.
+**Experimental throttle mapping.** The 0–100 control produces a wide range of motor speeds, but increasing the throttle can slow the motor down. A ramp to zero can therefore pass through faster settings. Keep the wheels off the track during testing and use **Emergency Stop** to request zero directly. The receiver provides no speed feedback.
 
 ## First run
 
@@ -12,7 +12,7 @@ Control a KC450RX-V11 (PAN125CBV) train receiver from an ESP32 running ESPHome. 
 4. If speed drops, reverses, jumps unexpectedly or another output activates, press **Emergency Stop** and end the test. Cut receiver power if the train doesn't respond. Normal **Stop** ramps through intermediate values.
 5. If the boundaries work, start from zero and repeat in **Reverse**. Compare nearby values with the same battery charge and load before testing on the track.
 
-For a useful test report, record requested speed, direction, the target CMD from the ESPHome log and what the wheels did. A short slow-motion video of a marked wheel can help compare adjacent settings. If 8 wraps to zero and 9 behaves like 1, the receiver may use just the low four bits for this motor. Save those observations before collecting more radio data.
+For a useful test report, record requested throttle, direction, the target CMD from the ESPHome log and what the wheels did. A short slow-motion video of a marked wheel can help compare adjacent settings. If 8 wraps to zero and 9 behaves like 1, the receiver may use just the low four bits for this motor. Save those observations before collecting more radio data.
 
 ## Installation
 
@@ -35,7 +35,7 @@ Choose one of the following setups. Both examples target a Seeed XIAO ESP32-S3 u
 3. In **HACS → ⋮ → Custom repositories**, add `https://github.com/830hobbes/esphome-kc450-train` as an **Integration**. Find **KC450 BLE Train Controller** in HACS, select **Download** and restart Home Assistant. For a manual installation, copy `custom_components/kc450_train/` to the Home Assistant configuration directory under `custom_components/` and restart.
 4. In **Settings → Devices & services**, open **KC450 BLE Train Controller**. If you already configured the train, keep the existing entry. Otherwise add the integration, select the transmitter marked **Ready** and enter the three-byte train ID. The default is `BF:7D:35`.
 
-HACS manages only the Home Assistant integration. When switching from a manual install, back up the existing integration folder outside `custom_components/` before downloading. Replace old Throttle cards with Speed and Direction. Updating through HACS does not flash the ESP32.
+HACS manages only the Home Assistant integration. When switching from a manual install, back up the existing integration folder outside `custom_components/` before downloading. Updating through HACS does not flash the ESP32.
 
 ### Standalone ESPHome transmitter
 
@@ -51,16 +51,16 @@ The separate [hardware transplant sketch](examples/transplant-ble-gatt.yaml) is 
 
 | Control | Behavior |
 | --- | --- |
-| Speed | Integer from 0 to 100. Zero requests a controlled stop. |
+| Throttle | Integer from 0 to 100. Zero requests a controlled stop. |
 | Direction | Forward or Reverse. While moving, reversals ramp down, pause at zero and accelerate in the new direction. |
-| Connect | Resets the requested speed and sends the pairing frame for three seconds. |
+| Connect | Resets the requested throttle and sends the pairing frame for three seconds. |
 | Stop | Ramps to zero while retaining the selected direction. |
 | Emergency Stop | Immediately requests zero and advertises it for three seconds. |
 | Invert Polarity | Swaps the physical direction to compensate for motor wiring. |
 
-Upgrade all transmitter nodes first, then update the Home Assistant integration. Replace dashboard and automation references to the previous signed Throttle entity with Speed and Direction. In Home Assistant automations the direction option IDs are `forward` and `reverse` for the custom integration. The standalone ESPHome select uses `Forward` and `Reverse`.
+Upgrade all transmitter nodes first, then update the Home Assistant integration. If upgrading from the original signed −7 to +7 control, select the new 0–100 Throttle and Direction entities. Version 1.1.1 changes the 1.1.0 Speed label to Throttle and preserves the Home Assistant unique ID and API names. In Home Assistant automations the direction option IDs are `forward` and `reverse` for the custom integration. The standalone ESPHome select uses `Forward` and `Reverse`.
 
-The new API action is `esphome.<node>_kc450_set_speed`. For example, this requests forward speed 8 on the sample proxy.
+The new API action is `esphome.<node>_kc450_set_speed`. For example, this requests forward throttle 8 on the sample proxy.
 
 ```yaml
 action: esphome.train_proxy_kc450_set_speed
@@ -74,15 +74,15 @@ data:
 - `kc450_connect`, `kc450_emergency_stop` and both speed actions accept an optional `train_id`. Omitting it selects the configured default.
 - `kc450_stop_broadcast` releases the radio without sending a stop frame. Use **Stop** or **Emergency Stop** to stop the train.
 
-The ESP32 interpolates speed from elapsed time. Full-scale travel takes `ramp_time` (default 1500 ms), so a change of 10 units takes about 150 ms. Intermediate advertisements are updated at most every 40 ms during a ramp. The target is sent when reached. A reversal holds zero for at least `deadband_time` (default 250 ms). After five seconds without an ESPHome API client the ESP32 ramps to zero. Ordinary zero-speed advertising ends after `idle_timeout` (default 60 seconds).
+The ESP32 interpolates throttle from elapsed time. Full-scale travel takes `ramp_time` (default 1500 ms), so a change of 10 units takes about 150 ms. Intermediate advertisements are updated at most every 40 ms during a ramp. The target is sent when reached. A reversal holds zero for at least `deadband_time` (default 250 ms). After five seconds without an ESPHome API client the ESP32 ramps to zero. Ordinary zero-speed advertising ends after `idle_timeout` (default 60 seconds).
 
 The custom integration tracks the last request it sent. Direct API calls and a local disconnect stop can leave its display stale. Press **Stop** after reconnecting before changing direction or polarity.
 
 ## Experimental encoding
 
-For speed `s`, the isolated `throttle_to_cmd` function in [the transmitter](components/kc450_train/kc450_train.cpp) generates zero for stop, `(s << 1) | 1` for forward and `s << 1` for reverse. These are command bytes before the frame is encoded.
+For throttle `s`, the isolated `throttle_to_cmd` function in [the transmitter](components/kc450_train/kc450_train.cpp) generates zero for stop, `(s << 1) | 1` for forward and `s << 1` for reverse. These are command bytes before the frame is encoded.
 
-| Speed | Forward | Reverse |
+| Throttle | Forward | Reverse |
 | ---: | ---: | ---: |
 | 0 | 0x00 | 0x00 |
 | 7 | 0x0F | 0x0E |
@@ -106,4 +106,4 @@ esphome compile examples/standalone-broadcaster.yaml examples/bluetooth-proxy.ya
 python -m unittest discover -s tests -v
 ```
 
-Tests exercise the firmware with a simulated clock, API connection and BLE radio. They check every requested speed in both directions, original packet bytes, reversal timing, stop behavior and disconnect protection. Home Assistant tests use its service registry with simulated transmitter actions. Actual motor response above 7 remains unverified.
+Tests exercise the firmware with a simulated clock, API connection and BLE radio. They check every requested speed in both directions, original packet bytes, reversal timing, stop behavior and disconnect protection. Home Assistant tests use its service registry with simulated transmitter actions. These tests check transmitted commands. Physical speed ordering requires measurements on the train.

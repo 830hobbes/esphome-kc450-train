@@ -57,7 +57,7 @@ kc450_train:
 number:
   - platform: kc450_train
     kc450_train_id: kc450_hub
-    name: "Speed"
+    name: "Throttle"
     mode: slider
     device_id: train_device
 

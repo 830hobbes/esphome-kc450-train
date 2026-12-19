@@ -52,7 +52,7 @@
     },
     "number": {
       "speed": {
-        "name": "Speed"
+        "name": "Throttle"
       }
     },
     "switch": {

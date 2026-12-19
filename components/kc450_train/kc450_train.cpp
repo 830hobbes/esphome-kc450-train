@@ -318,7 +318,7 @@ void KC450TrainComponent::request_speed_(int speed) {
   const uint32_t now = millis();
   this->connecting_ = false;
   this->estop_hold_until_ms_ = 0;
-  ESP_LOGI(TAG, "Requested speed=%d effective=%s target CMD=0x%02X", speed,
+  ESP_LOGI(TAG, "Requested throttle=%d effective=%s target CMD=0x%02X", speed,
            speed == 0 ? "stop" : (backwards ? "reverse" : "forward"), throttle_to_cmd(target));
 
   if (target != this->target_step_) {
