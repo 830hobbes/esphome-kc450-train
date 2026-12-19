@@ -1,0 +1,73 @@
+{
+  "config": {
+    "abort": {
+      "no_esphome_nodes": "No ESPHome devices were found in Home Assistant.",
+      "reconfigure_successful": "Reconfiguration was successful."
+    },
+    "error": {
+      "invalid_train_id": "Train ID must be 3 hex bytes (for example, BF:7D:35).",
+      "missing_transmitter_node": "Select at least one ESPHome transmitter node."
+    },
+    "step": {
+      "reconfigure": {
+        "data": {
+          "name": "Name",
+          "train_id": "Train ID (3 hex bytes)",
+          "transmitter_nodes": "ESPHome transmitter node(s)"
+        },
+        "data_description": {
+          "name": "Friendly name for the train device in Home Assistant.",
+          "train_id": "3-byte hex ID bound to the KC450RX-V11 receiver (default BF:7D:35).",
+          "transmitter_nodes": "One or more ESPHome nodes running kc450_train_tx.yaml to broadcast BLE train packets."
+        },
+        "title": "Reconfigure KC450 BLE Train Controller"
+      },
+      "user": {
+        "data": {
+          "name": "Name",
+          "train_id": "Train ID (3 hex bytes)",
+          "transmitter_nodes": "ESPHome transmitter node(s)"
+        },
+        "data_description": {
+          "name": "Friendly name for the train device in Home Assistant.",
+          "train_id": "3-byte hex ID bound to the KC450RX-V11 receiver (default BF:7D:35).",
+          "transmitter_nodes": "One or more ESPHome nodes running kc450_train_tx.yaml to broadcast BLE train packets."
+        },
+        "description": "Create a standalone Home Assistant train device routed through one or more existing ESPHome Bluetooth Proxy / HVAC nodes.",
+        "title": "Set up KC450 BLE Train Controller"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "connect": {
+        "name": "Connect"
+      },
+      "emergency_stop": {
+        "name": "Emergency stop"
+      },
+      "stop": {
+        "name": "Stop"
+      }
+    },
+    "number": {
+      "speed": {
+        "name": "Speed"
+      }
+    },
+    "switch": {
+      "invert_polarity": {
+        "name": "Invert polarity"
+      }
+    },
+    "select": {
+      "direction": {
+        "name": "Direction",
+        "state": {
+          "forward": "Forward",
+          "reverse": "Reverse"
+        }
+      }
+    }
+  }
+}

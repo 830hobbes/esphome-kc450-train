@@ -1,0 +1,38 @@
+# Path B Reference (Hardware Transplant Fallback):
+# Pure BLE GATT peripheral (NO Wi-Fi) for XIAO ESP32-C3 installed inside the
+# tender cavity driving a miniature H-bridge (e.g. DRV8833/MX1508) on GPIO2/GPIO3.
+# When Wi-Fi is omitted, power draw stays low (~10-15 mA idle) and Home Assistant
+# connects via existing ESPHome Bluetooth Proxies.
+
+esphome:
+  name: hogwarts-express-gatt
+  friendly_name: "Hogwarts Express"
+
+esp32:
+  board: seeed_xiao_esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+  hardware_uart: USB_SERIAL_JTAG
+
+esp32_ble:
+  io_capability: none
+
+esp32_ble_server:
+  manufacturer: "LEGO / DIY"
+  model: "Hogwarts Express 76423"
+
+# Exposed BLE GATT characteristics / native ESPHome motor outputs can be wired
+# here via `ledc` PWM on GPIO2/GPIO3 with a `ramp_time` + `deadband` script
+# if ever replacing the stock KC450RX-V11 PCB.
+output:
+  - platform: ledc
+    id: motor_fwd_pwm
+    pin: GPIO2
+    frequency: 1000Hz
+  - platform: ledc
+    id: motor_rev_pwm
+    pin: GPIO3
+    frequency: 1000Hz

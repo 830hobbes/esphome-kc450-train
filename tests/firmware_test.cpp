@@ -1,0 +1,176 @@
+// Local substitutes for the ESPHome loop, API and ESP-IDF advertising functions.
+#include <cassert>
+#include <cstdint>
+#include <vector>
+
+#define USE_API
+#define USE_ESP32
+#define ESP_LOGCONFIG(...) ((void) 0)
+#define ESP_LOGD(...) ((void) 0)
+#define ESP_LOGE(...) ((void) 0)
+#define ESP_LOGI(...) ((void) 0)
+#define ESP_LOGW(...) ((void) 0)
+
+static uint32_t now = 1000;
+uint32_t millis() { return now; }
+
+namespace esphome {
+struct Component {
+  virtual void setup() {}
+  virtual void dump_config() {}
+  virtual float get_setup_priority() const { return 0; }
+  virtual void loop() {}
+};
+namespace setup_priority {
+constexpr float AFTER_BLUETOOTH = 300;
+}
+namespace api {
+struct Server {
+  bool connected = true;
+  bool is_connected() const { return connected; }
+};
+Server server;
+Server *global_api_server = &server;
+}
+}  // namespace esphome
+
+static std::vector<uint8_t> adv;
+static bool advertising = false;
+using esp_err_t = int;
+constexpr int ESP_OK = 0, ESP_BLUEDROID_STATUS_ENABLED = 1;
+constexpr int ADV_TYPE_NONCONN_IND = 3, BLE_ADDR_TYPE_PUBLIC = 0, ADV_CHNL_37 = 1;
+constexpr int ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY = 0;
+struct esp_ble_adv_params_t {
+  int adv_int_min, adv_int_max, adv_type, own_addr_type, peer_addr_type, channel_map, adv_filter_policy;
+};
+int esp_bluedroid_get_status() { return ESP_BLUEDROID_STATUS_ENABLED; }
+int esp_ble_gap_config_adv_data_raw(uint8_t *bytes, uint32_t len) {
+  adv.assign(bytes, bytes + len);
+  return ESP_OK;
+}
+int esp_ble_gap_start_advertising(esp_ble_adv_params_t *params) {
+  assert(params->adv_int_min == 0x20 && params->adv_int_max == 0x20);
+  assert(params->channel_map == ADV_CHNL_37 && params->adv_type == ADV_TYPE_NONCONN_IND);
+  advertising = true;
+  return ESP_OK;
+}
+int esp_ble_gap_stop_advertising() {
+  advertising = false;
+  return ESP_OK;
+}
+
+#include "kc450_train.cpp"
+
+using Train = esphome::kc450_train::KC450TrainComponent;
+
+// In the existing 28-byte layout, byte 19 is bit-reversed and XORed with 0x94.
+static uint8_t command() {
+  assert(adv.size() == 28);
+  return Train::invert_8(adv[19] ^ 0x94);
+}
+
+static void advance(Train &train, uint32_t ms) {
+  now += ms;
+  train.loop();
+}
+
+static void test_encoding() {
+  Train train;
+  train.connect();
+  // Reference packets from the original v1.0 firmware, including both CRC bytes.
+  assert(adv == std::vector<uint8_t>({2,1,6,2,10,0,19,3,0xc8,0x19,0x01,0xb4,0x30,0x42,0x27,0xfa,
+                                     0x3a,0x81,0xc2,0x14,0x3e,0x8a,0xed,0x7b,0x2c,0x3a}));
+  advance(train, 2999);
+  assert(adv.size() == 26);
+  advance(train, 1);
+  assert(adv == std::vector<uint8_t>({2,1,6,2,10,0,21,3,0xc8,0x19,0x01,0xb4,0x30,0x42,0x27,0xfa,
+                                     0x7a,0x81,0xc2,0x94,0xbe,0x0a,0xed,0x39,0x35,0x81,0x64,0x26}));
+  train.set_target_throttle(7);
+  advance(train, 105);
+  assert(adv == std::vector<uint8_t>({2,1,6,2,10,0,21,3,0xc8,0x19,0x01,0xb4,0x30,0x42,0x27,0xfa,
+                                     0x7a,0x81,0xc2,0x64,0xbe,0x0a,0xed,0x39,0x35,0x81,0x35,0xb1}));
+  train.set_target_throttle(-99);
+  assert(train.get_target_step() == -7);
+  train.emergency_stop();
+  for (bool reverse : {false, true}) {
+    for (int speed = 0; speed <= 100; ++speed) {
+      train.set_speed(speed, reverse);
+      advance(train, 1500);
+      assert(command() == (speed == 0 ? 0 : 2 * speed + !reverse));
+    }
+    train.stop();
+    advance(train, 1500);
+    assert(command() == 0);
+  }
+  train.set_speed(101, true);
+  assert(train.get_target_step() == -100);
+  train.set_speed(-1, false);
+  assert(train.get_target_step() == 0);
+}
+
+static void test_ramp() {
+  Train train;
+  now = UINT32_MAX - 500;  // Exercise millis() rollover as well.
+  train.set_speed(100, false);
+  advance(train, 750);
+  assert(train.get_current_step() == 50);
+  advance(train, 750);
+  assert(command() == 0xc9);
+  train.set_reverse(true);
+  advance(train, 2300);  // Even a late loop must transmit zero before reversing.
+  assert(command() == 0);
+  advance(train, 249);
+  assert(command() == 0);
+  advance(train, 751);
+  assert(train.get_current_step() == -50);
+  advance(train, 750);
+  assert(command() == 0xc8);
+  train.set_polarity_inverted(true);
+  assert(train.get_reverse() && train.get_target_step() == 100);
+  advance(train, 750);
+  assert(train.get_current_step() == -50);
+  train.stop();
+  advance(train, 750);
+  train.set_speed(16, true);
+  advance(train, 249);
+  assert(command() == 0);
+  advance(train, 241);
+  assert(command() == 0x21);
+  train.set_speed(100, true);
+  advance(train, 300);
+  assert(train.get_current_step() == 36);
+  train.emergency_stop();
+  assert(command() == 0 && train.get_target_step() == 0);
+  advance(train, 2999);
+  assert(advertising && command() == 0);
+  advance(train, 1);
+  assert(!advertising);
+}
+
+static void test_disconnect() {
+  Train train;
+  train.set_speed(100, false, "AA:BB:CC");
+  advance(train, 1500);
+  const auto first = adv;
+  esphome::api::server.connected = false;
+  advance(train, 1);
+  advance(train, 4999);
+  assert(train.get_target_step() == 100);
+  advance(train, 1);
+  assert(train.get_target_step() == 0);
+  advance(train, 750);
+  assert(train.get_current_step() == 50);
+  advance(train, 750);
+  assert(command() == 0);
+  assert(std::equal(first.begin() + 16, first.begin() + 19, adv.begin() + 16));
+  advance(train, 59999);
+  assert(advertising);
+  advance(train, 1);
+  assert(!advertising);
+}
+
+int main() {
+  test_encoding();
+  test_ramp();
+  test_disconnect();
+}

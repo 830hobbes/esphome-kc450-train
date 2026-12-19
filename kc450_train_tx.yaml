@@ -1,0 +1,60 @@
+# Zero-entity ESPHome package for any ESP32 Bluetooth Proxy / HVAC node.
+# Adds native API actions only — no train entities are exposed on the host device.
+# Include in a node YAML with:
+#   packages:
+#     kc450_train_tx: !include kc450_train_tx.yaml
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [kc450_train]
+
+kc450_train:
+  id: kc450_hub
+  train_id: "BF:7D:35"
+  ramp_time: 1500ms
+  deadband_time: 250ms
+  idle_timeout: 60s
+
+api:
+  actions:
+    - action: kc450_set_speed
+      variables:
+        speed: int
+        reverse: bool
+        train_id:
+          type: string
+          default: ""
+      then:
+        - lambda: 'id(kc450_hub).set_speed(speed, reverse, train_id);'
+
+    # Preserve signed -7..7 commands for existing automations.
+    - action: kc450_set_throttle
+      variables:
+        throttle: int
+        train_id:
+          type: string
+          default: ""
+      then:
+        - lambda: 'id(kc450_hub).set_target_throttle(throttle, train_id);'
+
+    - action: kc450_emergency_stop
+      variables:
+        train_id:
+          type: string
+          default: ""
+      then:
+        - lambda: 'id(kc450_hub).emergency_stop(train_id);'
+
+    - action: kc450_connect
+      variables:
+        train_id:
+          type: string
+          default: ""
+      then:
+        - lambda: 'id(kc450_hub).connect(train_id);'
+
+    - action: kc450_stop_broadcast
+      then:
+        - lambda: 'id(kc450_hub).stop_broadcast();'

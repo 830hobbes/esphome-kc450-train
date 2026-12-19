@@ -1,0 +1,96 @@
+# Example: Standalone XIAO ESP32-S3 broadcaster exposing the train as an
+# ESPHome sub-device (`devices:`) without needing the Home Assistant custom
+# integration. Useful for bench testing or if a dedicated node is ever preferred.
+
+substitutions:
+  device_name: "hogwarts-express-bridge"
+  friendly_name: "Hogwarts Express Bridge"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  devices:
+    - id: train_device
+      relation: via
+      name: "Hogwarts Express"
+
+esp32:
+  board: seeed_xiao_esp32s3
+  variant: esp32s3
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: none
+  ap:
+    password: !secret ap_password
+
+captive_portal:
+
+ota:
+  platform: esphome
+  password: !secret ota_password
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+logger:
+  level: INFO
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [kc450_train]
+
+kc450_train:
+  id: kc450_hub
+  train_id: "BF:7D:35"
+  ramp_time: 1500ms
+  deadband_time: 250ms
+  idle_timeout: 60s
+
+number:
+  - platform: kc450_train
+    kc450_train_id: kc450_hub
+    name: "Speed"
+    mode: slider
+    device_id: train_device
+
+select:
+  - platform: kc450_train
+    kc450_train_id: kc450_hub
+    name: "Direction"
+    device_id: train_device
+
+button:
+  - platform: kc450_train
+    kc450_train_id: kc450_hub
+    action: connect
+    name: "Connect"
+    icon: "mdi:bluetooth-connect"
+    device_id: train_device
+
+  - platform: kc450_train
+    kc450_train_id: kc450_hub
+    action: stop
+    name: "Stop"
+    icon: "mdi:stop"
+    device_id: train_device
+
+  - platform: kc450_train
+    kc450_train_id: kc450_hub
+    action: emergency_stop
+    name: "Emergency Stop"
+    icon: "mdi:alert-octagon"
+    device_id: train_device
+
+switch:
+  - platform: kc450_train
+    kc450_train_id: kc450_hub
+    name: "Invert Polarity"
+    device_id: train_device

@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.esphome/
+build/
+.DS_Store
+
+.venv*/
+.build/
+*.zip
+PXL_*.jpg
+secrets.yaml
+.env*
+*.pcap*
+*.btsnoop
+*.log
+examples/.gitignore
