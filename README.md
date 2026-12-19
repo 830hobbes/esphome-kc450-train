@@ -20,12 +20,16 @@ Choose one of the following setups. Both examples target a Seeed XIAO ESP32-S3 u
 
 ### Existing ESPHome Bluetooth proxy with the Home Assistant integration
 
-1. Copy `components/kc450_train/` and [kc450_train_tx.yaml](kc450_train_tx.yaml) into your ESPHome configuration directory. Add the package to the node's YAML, keeping any existing packages.
+1. Add the train package to the node's YAML, keeping any existing packages and unrelated external components.
 
    ```yaml
    packages:
-     kc450_train_tx: !include kc450_train_tx.yaml
+     kc450_train_tx: github://830hobbes/esphome-kc450-train/kc450_train_tx.yaml@main
    ```
+
+   The package fetches the component from GitHub explicitly. If upgrading from a local installation, remove any separate local source for `kc450_train` from your device YAML. If the compiler reports a missing `set_speed`, refresh the cached package and clean the node's build files before rebuilding.
+
+   For local development, copy `components/kc450_train/` and [kc450_train_tx.yaml](kc450_train_tx.yaml) into your configuration directory. Use `kc450_train_tx: !include kc450_train_tx.yaml` under `packages` and set `kc450_component_source: ./components` under `substitutions`. The examples point to `../components` because they live one directory below the package.
 
 2. Compile and install the node. The package adds API actions without adding train entities to the proxy. See [the proxy example](examples/bluetooth-proxy.yaml) or [the optional CN105 HVAC example](examples/hvac-combined.yaml).
 3. Copy `custom_components/kc450_train/` into the Home Assistant configuration directory under `custom_components/`. Restart Home Assistant.

@@ -1,4 +1,5 @@
 substitutions:
+  kc450_component_source: ../components
   device_name: "train-proxy"
   friendly_name: "Train Proxy"
 

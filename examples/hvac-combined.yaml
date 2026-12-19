@@ -3,6 +3,7 @@
 # the two-line `packages:` block to register the zero-entity train actions.
 
 substitutions:
+  kc450_component_source: ../components
   device_name: "hvac-proxy"
   friendly_name: "HVAC Proxy"
 

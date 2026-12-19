@@ -2,12 +2,13 @@
 # Adds native API actions only — no train entities are exposed on the host device.
 # Include in a node YAML with:
 #   packages:
-#     kc450_train_tx: !include kc450_train_tx.yaml
+#     kc450_train_tx: github://830hobbes/esphome-kc450-train/kc450_train_tx.yaml@main
+
+substitutions:
+  kc450_component_source: github://830hobbes/esphome-kc450-train@main
 
 external_components:
-  - source:
-      type: local
-      path: components
+  - source: ${kc450_component_source}
     components: [kc450_train]
 
 kc450_train:
