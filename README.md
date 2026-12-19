@@ -32,8 +32,10 @@ Choose one of the following setups. Both examples target a Seeed XIAO ESP32-S3 u
    For local development, copy `components/kc450_train/` and [kc450_train_tx.yaml](kc450_train_tx.yaml) into your configuration directory. Use `kc450_train_tx: !include kc450_train_tx.yaml` under `packages` and set `kc450_component_source: ./components` under `substitutions`. The examples point to `../components` because they live one directory below the package.
 
 2. Compile and install the node. The package adds API actions without adding train entities to the proxy. See [the proxy example](examples/bluetooth-proxy.yaml) or [the optional CN105 HVAC example](examples/hvac-combined.yaml).
-3. Copy `custom_components/kc450_train/` into the Home Assistant configuration directory under `custom_components/`. Restart Home Assistant.
-4. In **Settings → Devices & services**, add **KC450 BLE Train Controller**. Select the transmitter marked **Ready** and enter the three-byte train ID. The default is `BF:7D:35`. Reconfigure the integration to change the selected transmitters later.
+3. In **HACS → ⋮ → Custom repositories**, add `https://github.com/830hobbes/esphome-kc450-train` as an **Integration**. Find **KC450 BLE Train Controller** in HACS, select **Download** and restart Home Assistant. For a manual installation, copy `custom_components/kc450_train/` to the Home Assistant configuration directory under `custom_components/` and restart.
+4. In **Settings → Devices & services**, open **KC450 BLE Train Controller**. If you already configured the train, keep the existing entry. Otherwise add the integration, select the transmitter marked **Ready** and enter the three-byte train ID. The default is `BF:7D:35`.
+
+HACS manages only the Home Assistant integration. When switching from a manual install, back up the existing integration folder outside `custom_components/` before downloading. Replace old Throttle cards with Speed and Direction. Updating through HACS does not flash the ESP32.
 
 ### Standalone ESPHome transmitter
 
