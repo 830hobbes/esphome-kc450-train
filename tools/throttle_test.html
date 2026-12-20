@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KC450 throttle test</title>
+<style>
+body{background:#10202a;color:#f6fafc;font:18px system-ui;margin:2rem auto;padding:0 16px;max-width:470px;text-align:center}
+h1{font-size:1.3rem}strong{color:#70e7ce}output{display:block;font:bold 5rem monospace}
+button{border:none;border-radius:12px;width:100%;padding:1rem;font:bold 1.3rem system-ui;background:#dbeef8;color:#10202a;cursor:pointer}
+button:disabled{opacity:.38;cursor:default}
+#choices{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+#reconnect{background:#ffd789;margin-bottom:20px}
+#start{background:#70e7ce}#stop{background:#bf2437;color:white}small{overflow-wrap:anywhere}
+aside{padding:14px;background:#1e3441;border-radius:14px;margin:18px 0;font-size:15px}
+aside button,select{font:inherit;width:100%;padding:10px;border-radius:8px}
+select{margin:4px 0 10px}video{width:100%;cursor:crosshair;background:#081219}
+meter{width:100%;height:20px}#readings{font-variant-numeric:tabular-nums}
+</style>
+<h1>KC450 · Forward throttle</h1>
+<strong id="mode"></strong>
+<output id="value">–</output>
+<p id="status" aria-live="polite">Opening test…</p>
+<button id="start" disabled>Start manual test</button>
+<section hidden>
+<div id="choices"><button>Faster</button><button>Slower</button><button>Same</button><button>Off</button></div>
+<button id="reconnect">Reconnect &amp; retry</button>
+<button id="stop">Emergency stop · Esc</button>
+</section>
+<p>Keep wheels raised and the power switch within reach. Off means the wheels stopped and advances the test. After 45 seconds without a rating the test ends.</p>
+<small></small>
+<aside>
+<strong>Camera &amp; microphone check</strong>
+<p>For automatic measurement, enable the camera and select a wheel here. Video and audio stay in this tab. Ratings save numeric readings only.</p>
+<p id="mediaStatus" role="status">Camera and microphone off</p>
+<div id="devices" hidden>
+<label>Camera<select id="camera"></select></label>
+<label id="micLabel" hidden>Microphone<select id="mic"></select></label>
+</div>
+<div id="mediaLive" hidden>
+<video id="preview" autoplay muted playsinline></video>
+<meter id="level" min="-100" max="0" value="-100" aria-label="Microphone level"></meter>
+<p id="readings"></p>
+<p id="wheelStatus"></p>
+<button id="auto" disabled>Start automatic sweep · 1–100</button>
+<p>Keep this tab visible and stay beside the power switch. A stationary reading triggers one pairing retry.</p>
+</div>
+<button id="enableMedia">Enable camera</button>
+<p id="micStatus" role="status"></p>
+<button id="enableMic" hidden>Enable microphone (optional)</button>
+<button id="disableMedia" hidden>Turn off camera &amp; microphone</button>
+</aside>
+<script src="/media.js"></script>
+<script src="/wheel.js"></script>
+<script>
+const $ = selector => document.querySelector(selector);
+const ws = new WebSocket('ws://' + location.host + '/ws');
+const buttons = document.querySelectorAll('#choices button');
+let done = false, stopping = false;
+function enable(ready) {
+  buttons.forEach(b => b.disabled = !ready);
+  $('#reconnect').disabled = !ready;
+}
+enable(false);
+ws.onmessage = event => {
+  const msg = JSON.parse(event.data);
+  if (stopping && !msg.done) return;
+  if (msg.first) {
+    $('#mode').textContent = msg.demo ? 'DEMO · No motor connected' : 'LIVE · Start will move the motor';
+    $('#status').textContent = 'First comparison · ' + (msg.first-1) + ' → ' + msg.first;
+    $('#start').disabled = false;
+    return;
+  }
+  if (msg.file) $('small').textContent = msg.file;
+  if (msg.measure) window.wheel.measure(msg.current);
+  if (msg.current) $('#value').textContent = msg.current;
+  if (msg.current && !msg.ready) window.mediaCheck?.reset();
+  $('#status').textContent = msg.status;
+  enable(msg.ready);
+  if (msg.done) {
+    window.wheel?.finish();
+    window.mediaCheck?.close();
+    done = true;
+    $('section').hidden = true;
+    $('#value').textContent = '–';
+  }
+};
+$('#start').onclick = () => {
+  $('#auto').hidden = true;
+  $('#start').hidden = true;
+  $('section').hidden = false;
+  ws.send('start');
+};
+function respond(action) {
+  enable(false);
+  const readings = window.mediaCheck?.summary();
+  ws.send($('#value').textContent + ':' + action +
+          (readings && action !== 'reconnect' ? ':' + JSON.stringify(readings) : ''));
+}
+buttons.forEach(b => b.onclick = () => respond(b.textContent.toLowerCase()));
+$('#reconnect').onclick = () => respond('reconnect');
+function stop() {
+  window.wheel?.finish();
+  if (done || stopping || !$('#start').hidden) return;
+  stopping = true;
+  enable(false);
+  $('#status').textContent = 'Requesting stop…';
+  if (ws.readyState === WebSocket.OPEN) ws.send('stop');
+}
+$('#stop').onclick = stop;
+window.onkeydown = e => { if (e.key === 'Escape') stop(); };
+window.onpagehide = () => ws.close();
+ws.onclose = () => {
+    window.wheel?.finish();
+  window.mediaCheck?.close();
+  if (done) return;
+  $('#start').disabled = true;
+  enable(false);
+  $('#status').textContent = 'Connection lost. Check motor power and reload to restart.';
+};
+</script>
+</html>
