@@ -27,6 +27,10 @@ static constexpr size_t FRAME_PDU_OFFSET = 16;      // BLE PDU byte offset (AD b
 static constexpr uint8_t ADDR_ON_AIR[5] = {0xC5, 0xC4, 0xC3, 0xC2, 0xC1};
 // Leave time for a 20 ms advertising event before replacing intermediate data.
 static constexpr uint32_t RAMP_UPDATE_MS = 40;
+// Re-assert the active train advertisement periodically so co-located BLE
+// advertisers (e.g. esp32_ble_beacon) or proxy activity cannot starve the train.
+static constexpr uint32_t ADV_KEEPALIVE_MS = 400;
+static constexpr uint32_t ADV_REASSERT_PARAMS_MS = 25;
 static constexpr uint32_t CONNECT_DURATION_MS = 3000;
 static constexpr uint32_t ESTOP_HOLD_MS = 3000;
 static constexpr uint32_t API_DISCONNECT_STOP_MS = 5000;
@@ -179,6 +183,14 @@ void KC450TrainComponent::apply_train_id_(const std::string &train_id_hex) {
 }
 
 void KC450TrainComponent::advertise_raw_(const uint8_t *adv, size_t len) {
+  if (len > sizeof(this->last_adv_)) {
+    len = sizeof(this->last_adv_);
+  }
+  if (adv != this->last_adv_) {
+    memmove(this->last_adv_, adv, len);
+  }
+  this->last_adv_len_ = len;
+  this->last_adv_ms_ = millis();
 #ifdef USE_ESP32
   if (esp_bluedroid_get_status() != ESP_BLUEDROID_STATUS_ENABLED) {
     ESP_LOGW(TAG, "Bluedroid stack not yet enabled; skipping BLE TX");
@@ -198,7 +210,7 @@ void KC450TrainComponent::advertise_raw_(const uint8_t *adv, size_t len) {
     esp_ble_gap_stop_advertising();
   }
 
-  esp_err_t err = esp_ble_gap_config_adv_data_raw(const_cast<uint8_t *>(adv), static_cast<uint32_t>(len));
+  esp_err_t err = esp_ble_gap_config_adv_data_raw(this->last_adv_, static_cast<uint32_t>(len));
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "esp_ble_gap_config_adv_data_raw failed: %s", esp_err_to_name(err));
     this->broadcasting_ = false;
@@ -211,9 +223,40 @@ void KC450TrainComponent::advertise_raw_(const uint8_t *adv, size_t len) {
     return;
   }
   this->broadcasting_ = true;
+#ifdef USE_ESP32_BLE_ADVERTISING
+  // Co-located advertisers such as esp32_ble_beacon react to
+  // ESP_GAP_BLE_ADV_DATA_RAW_SET_COMPLETE_EVT by restarting advertising with
+  // their own slower interval and channel map; reassert our params shortly
+  // afterward without re-triggering the raw-data event.
+  this->reassert_adv_params_ = true;
+#endif
 #else
   (void) adv;
   (void) len;
+#endif
+}
+
+void KC450TrainComponent::restart_adv_params_() {
+  this->reassert_adv_params_ = false;
+#ifdef USE_ESP32
+  if (!this->broadcasting_ || esp_bluedroid_get_status() != ESP_BLUEDROID_STATUS_ENABLED) {
+    return;
+  }
+  esp_ble_adv_params_t adv_params{};
+  adv_params.adv_int_min = 0x20;  // 20 ms
+  adv_params.adv_int_max = 0x20;  // 20 ms
+  adv_params.adv_type = ADV_TYPE_NONCONN_IND;
+  adv_params.own_addr_type = BLE_ADDR_TYPE_PUBLIC;
+  adv_params.peer_addr_type = BLE_ADDR_TYPE_PUBLIC;
+  adv_params.channel_map = ADV_CHNL_37;
+  adv_params.adv_filter_policy = ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY;
+
+  esp_ble_gap_stop_advertising();
+  esp_err_t err = esp_ble_gap_start_advertising(&adv_params);
+  if (err != ESP_OK) {
+    ESP_LOGW(TAG, "esp_ble_gap_start_advertising (reassert) failed: %s", esp_err_to_name(err));
+    this->broadcasting_ = false;
+  }
 #endif
 }
 
@@ -399,6 +442,8 @@ void KC450TrainComponent::stop_broadcast() {
     esp_ble_gap_stop_advertising();
 #endif
   this->broadcasting_ = false;
+  this->reassert_adv_params_ = false;
+  this->last_adv_len_ = 0;
   this->reset_motion_(millis());
   ESP_LOGI(TAG, "BLE train broadcast stopped (airtime yielded to proxy)");
 }
@@ -418,24 +463,41 @@ void KC450TrainComponent::loop() {
   }
 #endif
 
+  if (this->broadcasting_ && this->reassert_adv_params_ && now - this->last_adv_ms_ >= ADV_REASSERT_PARAMS_MS) {
+    this->restart_adv_params_();
+  }
+
   if (this->connecting_) {
     if (static_cast<int32_t>(now - this->connect_until_ms_) >= 0) {
       this->connecting_ = false;
       this->idle_since_ms_ = now;
       this->send_command_(0x00);
+    } else if (this->broadcasting_ && this->last_adv_len_ > 0 && now - this->last_adv_ms_ >= ADV_KEEPALIVE_MS) {
+      this->advertise_raw_(this->last_adv_, this->last_adv_len_);
     }
     return;
   }
 
   if (this->current_step_ != this->target_step_) {
     this->advance_ramp_(now);
+    if (this->broadcasting_ && this->last_adv_len_ > 0 && now - this->last_adv_ms_ >= ADV_KEEPALIVE_MS) {
+      this->advertise_raw_(this->last_adv_, this->last_adv_len_);
+    }
     return;
+  }
+
+  if (this->broadcasting_ && this->current_step_ != 0 && this->last_adv_len_ > 0 &&
+      now - this->last_adv_ms_ >= ADV_KEEPALIVE_MS) {
+    this->advertise_raw_(this->last_adv_, this->last_adv_len_);
   }
 
   if (this->broadcasting_ && this->current_step_ == 0) {
     if (this->estop_hold_until_ms_ != 0) {
-      if (static_cast<int32_t>(now - this->estop_hold_until_ms_) >= 0)
+      if (static_cast<int32_t>(now - this->estop_hold_until_ms_) >= 0) {
         this->stop_broadcast();
+      } else if (this->last_adv_len_ > 0 && now - this->last_adv_ms_ >= ADV_KEEPALIVE_MS) {
+        this->advertise_raw_(this->last_adv_, this->last_adv_len_);
+      }
     } else if (this->idle_timeout_ms_ > 0 && now - this->idle_since_ms_ >= this->idle_timeout_ms_) {
       this->stop_broadcast();
     }

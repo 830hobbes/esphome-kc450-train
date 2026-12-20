@@ -5,6 +5,7 @@
 
 #define USE_API
 #define USE_ESP32
+#define USE_ESP32_BLE_ADVERTISING
 #define ESP_LOGCONFIG(...) ((void) 0)
 #define ESP_LOGD(...) ((void) 0)
 #define ESP_LOGE(...) ((void) 0)
@@ -36,6 +37,8 @@ Server *global_api_server = &server;
 
 static std::vector<uint8_t> adv;
 static bool advertising = false;
+static uint32_t adv_config_count = 0;
+static uint32_t adv_start_count = 0;
 using esp_err_t = int;
 constexpr int ESP_OK = 0, ESP_BLUEDROID_STATUS_ENABLED = 1;
 constexpr int ADV_TYPE_NONCONN_IND = 3, BLE_ADDR_TYPE_PUBLIC = 0, ADV_CHNL_37 = 1;
@@ -46,12 +49,14 @@ struct esp_ble_adv_params_t {
 int esp_bluedroid_get_status() { return ESP_BLUEDROID_STATUS_ENABLED; }
 int esp_ble_gap_config_adv_data_raw(uint8_t *bytes, uint32_t len) {
   adv.assign(bytes, bytes + len);
+  ++adv_config_count;
   return ESP_OK;
 }
 int esp_ble_gap_start_advertising(esp_ble_adv_params_t *params) {
   assert(params->adv_int_min == 0x20 && params->adv_int_max == 0x20);
   assert(params->channel_map == ADV_CHNL_37 && params->adv_type == ADV_TYPE_NONCONN_IND);
   advertising = true;
+  ++adv_start_count;
   return ESP_OK;
 }
 int esp_ble_gap_stop_advertising() {
@@ -212,9 +217,47 @@ static void test_disconnect() {
   assert(!advertising);
 }
 
+static void test_keepalive() {
+  esphome::api::server.connected = true;
+  Train train;
+  train.set_speed(4, false);
+  advance(train, 1500);
+  assert(command() == 0x25);
+  // First 25ms tick after send reasserts 20ms/CH37 params without rewriting raw data.
+  const uint32_t cfg0 = adv_config_count;
+  const uint32_t start0 = adv_start_count;
+  advance(train, 25);
+  assert(adv_config_count == cfg0 && adv_start_count == start0 + 1);
+  // Simulate a co-located beacon stomping adv data: keepalive restores it within 400ms.
+  adv.assign(30, 0xAA);
+  advance(train, 375);
+  assert(adv_config_count == cfg0 + 1 && command() == 0x25);
+  // Multiple seconds of continuous drive keep refreshing every 400ms.
+  const uint32_t cfg1 = adv_config_count;
+  for (int i = 0; i < 40; ++i) {
+    advance(train, 100);
+  }
+  assert(adv_config_count >= cfg1 + 9 && command() == 0x25);
+  // Once stopped and settled at idle zero, keepalive does not stomp other advertisers.
+  train.stop();
+  advance(train, 1500);
+  assert(command() == 0);
+  advance(train, 25);
+  const uint32_t cfg_idle = adv_config_count;
+  for (int i = 0; i < 20; ++i) {
+    advance(train, 100);
+  }
+  assert(adv_config_count == cfg_idle);
+  train.emergency_stop();
+  const uint32_t cfg_estop = adv_config_count;
+  advance(train, 400);
+  assert(adv_config_count == cfg_estop + 1 && command() == 0);
+}
+
 int main() {
   test_encoding();
   test_ordered_throttle();
   test_ramp();
   test_disconnect();
+  test_keepalive();
 }

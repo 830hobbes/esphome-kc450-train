@@ -83,6 +83,7 @@ class KC450TrainComponent : public Component {
   void send_command_(uint8_t cmd);
   void send_payload_(const uint8_t *payload, size_t plen, const char *label);
   void advertise_raw_(const uint8_t *adv, size_t len);
+  void restart_adv_params_();
   void request_speed_(int speed);
   void publish_speed_();
   void reset_motion_(uint32_t now);
@@ -104,6 +105,11 @@ class KC450TrainComponent : public Component {
   bool ordered_throttle_{true};
   bool broadcasting_{false};
   bool connecting_{false};
+  bool reassert_adv_params_{false};
+
+  uint8_t last_adv_[31]{};
+  size_t last_adv_len_{0};
+  uint32_t last_adv_ms_{0};
 
   uint32_t connect_until_ms_{0};
   uint32_t ramp_started_ms_{0};
