@@ -95,6 +95,8 @@ identify the specific PWM output used by this train or its phone app format.
 
 ## Reproducing the measurement
 
+This procedure is specific to my Logitech Brio and the Bluetooth beacon on my HVAC proxy. Only run it if your node emits the same beacon log and your camera supports the capture settings. Substitute your own host, node name, train ID and wheel coordinates.
+
 Use the [bench configuration and camera session](bench.md). The example tests forward commands `0x09` and `0x05` (settings 1 and 3). The paired runner depends on the beacon log
 message from the tested configuration, the Python dependencies in the ESPHome
 environment, and NumPy in the system Python. Check coordinates on your own
@@ -105,6 +107,7 @@ and the power switch accessible. The live command moves the motor.
 
 ```sh
 .venv-esphome/bin/python tools/paired_survey.py \
+  --host train-proxy.local --node train-proxy --train-id BF:7D:35 \
   --left 139 191 13 --right 209 185 13 --led 170 141 --repeat --live 4 2
 ```
 

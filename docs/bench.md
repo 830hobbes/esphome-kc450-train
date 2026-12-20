@@ -1,5 +1,9 @@
 # KC450 bench tools
 
+These optional tools document my wheel-speed tests. I used a Logitech Brio on Linux and an ESP32 that also controls my HVAC unit. Skip this guide for normal train operation.
+
+**Before a live test**, replace the example host, ESPHome node name and train ID with your own. The scripts default to my HVAC proxy. The camera sharing helper opens `/dev/video0` directly, so check which camera it points to before sharing. Skip the Brio sections if your setup differs. The browser tester lets you select your own camera.
+
 These tools probe command bits. Use a dedicated test node with
 `kc450_ordered_throttle: "false"` in package substitutions or
 `ordered_throttle: false` under `kc450_train:` on a standalone node.
@@ -62,11 +66,12 @@ This option skips motion and frame-rate checks and cannot be combined with
 For a **live motor run**, stay near the power switch and run
 
 ```sh
-.venv-esphome/bin/python tools/brio_sweep.py --live
+.venv-esphome/bin/python tools/brio_sweep.py --live \
+  --host train-proxy.local --node train-proxy --train-id BF:7D:35 --camera /dev/video0
 ```
 
 Defaults are `/dev/video0`, `192.168.50.175` and probe indices 1–100. Use
-`--camera`, `--host`, `--first` or `--last` to override them. Ctrl+C requests an
+`--first` and `--last` to limit the sweep. Ctrl+C requests an
 immediate stop. Cut power if the motor fails to stop. The runner checks the
 stationary scene, pairs, then fits a circle to moving highlights and tracks
 rotation in two-second samples. A stationary sample triggers one pairing
@@ -77,8 +82,7 @@ or reversed, especially at lower frame rates. RPM is an estimate, positive
 clockwise. Only measurements are saved in `.build/throttle-brio-*.csv`.
 
 If the first measurement is uncertain, use
-`.venv-esphome/bin/python tools/brio_sweep.py --diagnose` with the same
-precautions. This runs the motor at probe index 1 for about three seconds and
+`.venv-esphome/bin/python tools/brio_sweep.py --diagnose` with the same host, node, train ID and camera arguments as the live run. This runs the motor at probe index 1 for about three seconds and
 requests an immediate stop. It saves grayscale frames before and during pairing, a stationary reference,
 the three-second run, frame timestamps and filtered train and beacon logs in a local
 `.build/throttle-brio-*.zip` for offline analysis. There is no audio.
@@ -91,12 +95,13 @@ port each time unless you specify one with `--port`.
 Use Python 3.11+ with websockets 14+, aioesphomeapi and PyYAML.
 
 ```sh
-.venv-esphome/bin/python tools/throttle_test.py
+.venv-esphome/bin/python tools/throttle_test.py \
+  --host train-proxy.local --node train-proxy --train-id BF:7D:35
 ```
 
 For a camera and microphone check, run
 `.venv-esphome/bin/python tools/throttle_test.py --demo`. Open the printed URL
-and click **Enable camera**. Select the Brio in the camera list if needed.
+and click **Enable camera**. Select your camera from the list.
 Wheel tracking works with video alone. For sound, click **Enable microphone
 (optional)** and select the desired input. Wave in view and hum near the mic. The preview,
 frame change and sound meter should respond. Leave **Start manual test** alone for
@@ -112,7 +117,7 @@ measure RPM on their own. Audio and video stay in the browser.
 ### Automatic wheel survey
 
 For live measurement, omit `--demo`. Secure the train with the wheels clear,
-keep the power switch in reach, and close other controllers. Enable the Brio
+keep the power switch in reach, and close other controllers. Enable your camera
 and point it squarely at a dark wheel with one bright white mark away from
 the axle. Fill the frame with the wheel, leaving a margin. Click its center
 then the mark. When the stationary check passes, use **Start automatic sweep**

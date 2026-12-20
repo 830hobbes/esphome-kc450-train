@@ -1,6 +1,7 @@
-# Example: HVAC Proxy (XIAO ESP32-S3) with silent KC450 BLE train TX package.
-# Keep all existing CN105 HVAC + active Bluetooth proxy config intact; add only
-# the two-line `packages:` block to register the zero-entity train actions.
+# Personal setup for a XIAO ESP32-S3 that also controls a Mitsubishi CN105 unit.
+# Use bluetooth-proxy.yaml unless your hardware and UART wiring match this setup.
+# On an existing HVAC proxy, keep your configuration and add the train package
+# as shown in the README.
 
 substitutions:
   kc450_component_source: ../components

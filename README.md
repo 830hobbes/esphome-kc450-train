@@ -40,7 +40,11 @@ For a useful test report, record requested throttle, direction, the target CMD f
 
 ## Installation
 
-Choose one of the following setups. Both examples target a Seeed XIAO ESP32-S3 using ESP-IDF. Adjust the board configuration for other hardware. For the supplied examples, copy [the secrets template](examples/secrets.example.yaml) to `examples/secrets.yaml` and enter your own values. Keep the repository layout intact when compiling the examples.
+Use the [Bluetooth proxy](examples/bluetooth-proxy.yaml) or [standalone transmitter](examples/standalone-broadcaster.yaml) example. Neither setup needs HVAC hardware or a camera.
+
+> **My setup** — My ESP32 also controls a Mitsubishi HVAC unit over CN105. Only use the [combined example](examples/hvac-combined.yaml) if your proxy also controls a CN105 unit and the wiring matches. I used a Logitech Brio to measure wheel speed on the bench. You can skip the camera tools entirely for normal train operation.
+
+Both examples target a Seeed XIAO ESP32-S3 using ESP-IDF. Adjust the board configuration for other hardware. For the supplied examples, copy [the secrets template](examples/secrets.example.yaml) to `examples/secrets.yaml` and enter your own values. Keep the repository layout intact when compiling the examples.
 
 ### Existing ESPHome Bluetooth proxy with the Home Assistant integration
 
@@ -55,7 +59,7 @@ Choose one of the following setups. Both examples target a Seeed XIAO ESP32-S3 u
 
    For local development, copy `components/kc450_train/` and [kc450_train_tx.yaml](kc450_train_tx.yaml) into your configuration directory. Use `kc450_train_tx: !include kc450_train_tx.yaml` under `packages` and set `kc450_component_source: ./components` under `substitutions`. The examples point to `../components` because they live one directory below the package.
 
-2. Compile and install the node. The package adds API actions without adding train entities to the proxy. See [the proxy example](examples/bluetooth-proxy.yaml) or [the optional CN105 HVAC example](examples/hvac-combined.yaml).
+2. Compile and install the node. The package adds API actions without adding train entities to the proxy.
 3. In **HACS → ⋮ → Custom repositories**, add `https://github.com/830hobbes/esphome-kc450-train` as an **Integration**. Find **KC450 BLE Train Controller** in HACS, select **Download** and restart Home Assistant. For a manual installation, copy `custom_components/kc450_train/` to the Home Assistant configuration directory under `custom_components/` and restart.
 4. In **Settings → Devices & services**, open **KC450 BLE Train Controller**. If you already configured the train, keep the existing entry. Otherwise add the integration, select the transmitter marked **Ready** and enter the three-byte train ID. The default is `BF:7D:35`.
 
