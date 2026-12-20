@@ -76,6 +76,7 @@ static void advance(Train &train, uint32_t ms) {
 
 static void test_encoding() {
   Train train;
+  train.set_ordered_throttle(false);
   train.connect();
   // Reference packets from the original v1.0 firmware, including both CRC bytes.
   assert(adv == std::vector<uint8_t>({2,1,6,2,10,0,19,3,0xc8,0x19,0x01,0xb4,0x30,0x42,0x27,0xfa,
@@ -108,37 +109,79 @@ static void test_encoding() {
   assert(train.get_target_step() == 0);
 }
 
+static void test_ordered_throttle() {
+  // Default 14-step ascending order assuming 0x20 (+16 raw) adds one step above each tier.
+  constexpr uint8_t forward[] = {
+      0x00, 0x09, 0x29, 0x05, 0x25, 0x0D, 0x2D, 0x03, 0x23, 0x0B, 0x2B, 0x07, 0x27, 0x0F, 0x2F,
+  };
+  for (bool reverse : {false, true}) {
+    Train train;  // ordered_throttle defaults to true
+    auto expected = [&](int step) {
+      return step == 0 ? 0 : forward[step] - reverse;
+    };
+    for (int step = 0; step <= 14; ++step) {
+      train.set_speed(step, reverse);
+      advance(train, 120);
+      assert(command() == expected(step));
+    }
+    // Clamps above 14 in ordered mode.
+    train.set_speed(100, reverse);
+    assert(train.get_target_step() == (reverse ? -14 : 14));
+    train.stop();
+    for (int i = 1; i <= 14; ++i) {
+      advance(train, 108);
+      assert(command() == expected(14 - i));
+    }
+    assert(command() == 0);
+    // Legacy signed -7..+7 API keeps exact original command bytes.
+    for (int raw = 1; raw <= 7; ++raw) {
+      train.set_target_throttle(reverse ? -raw : raw);
+      advance(train, 1500);
+      assert(command() == (raw * 2 + !reverse));
+    }
+    train.set_speed(14, !reverse);
+    advance(train, 1500);
+    assert(command() == 0);
+    advance(train, 249);
+    assert(command() == 0);
+    advance(train, 109);
+    assert(command() == (reverse ? 0x09 : 0x08));
+    train.emergency_stop();
+    assert(command() == 0);
+  }
+}
+
 static void test_ramp() {
   Train train;
   now = UINT32_MAX - 500;  // Exercise millis() rollover as well.
-  train.set_speed(100, false);
+  train.set_speed(14, false);
   advance(train, 750);
-  assert(train.get_current_step() == 50);
+  assert(train.get_current_step() == 7);
   advance(train, 750);
-  assert(command() == 0xc9);
+  assert(command() == 0x2f);
   train.set_reverse(true);
   advance(train, 2300);  // Even a late loop must transmit zero before reversing.
   assert(command() == 0);
   advance(train, 249);
   assert(command() == 0);
   advance(train, 751);
-  assert(train.get_current_step() == -50);
+  assert(train.get_current_step() == -7);
   advance(train, 750);
-  assert(command() == 0xc8);
+  assert(command() == 0x2e);
   train.set_polarity_inverted(true);
-  assert(train.get_reverse() && train.get_target_step() == 100);
+  assert(train.get_reverse() && train.get_target_step() == 14);
   advance(train, 750);
-  assert(train.get_current_step() == -50);
+  assert(train.get_current_step() == -7);
   train.stop();
   advance(train, 750);
-  train.set_speed(16, true);
+  train.set_speed(2, true);
   advance(train, 249);
   assert(command() == 0);
-  advance(train, 241);
-  assert(command() == 0x21);
-  train.set_speed(100, true);
-  advance(train, 300);
-  assert(train.get_current_step() == 36);
+  advance(train, 220);
+  assert(command() == 0x29);
+  train.set_speed(14, true);
+  advance(train, 325);
+  assert(train.get_current_step() == 5);
   train.emergency_stop();
   assert(command() == 0 && train.get_target_step() == 0);
   advance(train, 2999);
@@ -149,17 +192,17 @@ static void test_ramp() {
 
 static void test_disconnect() {
   Train train;
-  train.set_speed(100, false, "AA:BB:CC");
+  train.set_speed(14, false, "AA:BB:CC");
   advance(train, 1500);
   const auto first = adv;
   esphome::api::server.connected = false;
   advance(train, 1);
   advance(train, 4999);
-  assert(train.get_target_step() == 100);
+  assert(train.get_target_step() == 14);
   advance(train, 1);
   assert(train.get_target_step() == 0);
   advance(train, 750);
-  assert(train.get_current_step() == 50);
+  assert(train.get_current_step() == 7);
   advance(train, 750);
   assert(command() == 0);
   assert(std::equal(first.begin() + 16, first.begin() + 19, adv.begin() + 16));
@@ -171,6 +214,7 @@ static void test_disconnect() {
 
 int main() {
   test_encoding();
+  test_ordered_throttle();
   test_ramp();
   test_disconnect();
 }

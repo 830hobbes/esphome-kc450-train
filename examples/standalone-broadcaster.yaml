@@ -49,6 +49,7 @@ external_components:
 
 kc450_train:
   id: kc450_hub
+  ordered_throttle: true  # 0-14 ascending levels (set false for raw 0-100 bench mode)
   train_id: "BF:7D:35"
   ramp_time: 1500ms
   deadband_time: 250ms
@@ -58,7 +59,7 @@ number:
   - platform: kc450_train
     kc450_train_id: kc450_hub
     name: "Throttle"
-    mode: slider
+    mode: box
     device_id: train_device
 
 select:

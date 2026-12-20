@@ -6,6 +6,7 @@
 
 substitutions:
   kc450_component_source: github://830hobbes/esphome-kc450-train@main
+  kc450_ordered_throttle: "true"
 
 external_components:
   - source: ${kc450_component_source}
@@ -13,6 +14,7 @@ external_components:
 
 kc450_train:
   id: kc450_hub
+  ordered_throttle: ${kc450_ordered_throttle}
   train_id: "BF:7D:35"
   ramp_time: 1500ms
   deadband_time: 250ms

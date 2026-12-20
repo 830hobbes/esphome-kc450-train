@@ -31,7 +31,7 @@ class KC450SpeedNumberEntity(KC450BaseEntity, NumberEntity):
     _attr_native_min_value = 0.0
     _attr_native_max_value = float(MAX_SPEED)
     _attr_native_step = 1.0
-    _attr_mode = NumberMode.SLIDER
+    _attr_mode = NumberMode.BOX
 
     def __init__(self, entry: KC450ConfigEntry) -> None:
         """Initialize the speed entity."""

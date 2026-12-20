@@ -44,6 +44,7 @@ class KC450TrainComponent : public Component {
   void set_ramp_time_ms(uint32_t ms) { this->ramp_time_ms_ = ms == 0 ? 1 : ms; }
   void set_deadband_ms(uint32_t ms) { this->deadband_ms_ = ms; }
   void set_idle_timeout_ms(uint32_t ms) { this->idle_timeout_ms_ = ms; }
+  void set_ordered_throttle(bool enabled) { this->ordered_throttle_ = enabled; }
 
   void set_polarity_inverted(bool inverted);
   bool get_polarity_inverted() const { return this->polarity_inverted_; }
@@ -72,10 +73,11 @@ class KC450TrainComponent : public Component {
   static uint16_t update_crc16(uint16_t crc, uint8_t b);
   static void whiten_lfsr(uint8_t *data, size_t len, uint8_t ctx);
   static size_t encode_frame(const uint8_t *payload, size_t plen, uint8_t *out);
-  static uint8_t throttle_to_cmd(int throttle);
+  static uint8_t throttle_to_cmd(int throttle, bool ordered = true);
   static bool parse_train_id(const std::string &hex, uint8_t out[3]);
 
  protected:
+  int max_step_() const { return this->ordered_throttle_ ? 14 : 100; }
   void apply_train_id_(const std::string &train_id_hex);
   void send_connect_frame_();
   void send_command_(uint8_t cmd);
@@ -99,6 +101,7 @@ class KC450TrainComponent : public Component {
   int stopped_from_{0};
   bool reverse_{false};
   bool polarity_inverted_{false};
+  bool ordered_throttle_{true};
   bool broadcasting_{false};
   bool connecting_{false};
 

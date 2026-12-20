@@ -10,7 +10,7 @@ CONF_NAME = "name"
 CONF_TRANSMITTER_NODES = "transmitter_nodes"
 CONF_TRAIN_ID = "train_id"
 
-MAX_SPEED = 100
+MAX_SPEED = 14
 FORWARD = "forward"
 REVERSE = "reverse"
 

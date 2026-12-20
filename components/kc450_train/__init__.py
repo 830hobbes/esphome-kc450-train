@@ -11,9 +11,11 @@ CONF_TRAIN_ID = "train_id"
 CONF_RAMP_TIME = "ramp_time"
 CONF_DEADBAND_TIME = "deadband_time"
 CONF_IDLE_TIMEOUT = "idle_timeout"
+CONF_ORDERED_THROTTLE = "ordered_throttle"
 
 kc450_train_ns = cg.esphome_ns.namespace("kc450_train")
 KC450TrainComponent = kc450_train_ns.class_("KC450TrainComponent", cg.Component)
+ORDERED_THROTTLE_BY_ID: dict[str, bool] = {}
 
 _TRAIN_ID_RE = re.compile(r"^[0-9A-Fa-f]{2}(?:[:-]?[0-9A-Fa-f]{2}){2}$")
 
@@ -35,6 +37,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_RAMP_TIME, default="1500ms"): cv.positive_time_period_milliseconds,
         cv.Optional(CONF_DEADBAND_TIME, default="250ms"): cv.positive_time_period_milliseconds,
         cv.Optional(CONF_IDLE_TIMEOUT, default="60s"): cv.positive_time_period_milliseconds,
+        cv.Optional(CONF_ORDERED_THROTTLE, default=True): cv.boolean,
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -54,3 +57,6 @@ async def to_code(config):
 
     idle_ms = int(config[CONF_IDLE_TIMEOUT].total_milliseconds)
     cg.add(var.set_idle_timeout_ms(idle_ms))
+    ordered = config[CONF_ORDERED_THROTTLE]
+    ORDERED_THROTTLE_BY_ID[str(config[CONF_ID])] = ordered
+    cg.add(var.set_ordered_throttle(ordered))

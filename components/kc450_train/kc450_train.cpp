@@ -30,6 +30,16 @@ static constexpr uint32_t RAMP_UPDATE_MS = 40;
 static constexpr uint32_t CONNECT_DURATION_MS = 3000;
 static constexpr uint32_t ESTOP_HOLD_MS = 3000;
 static constexpr uint32_t API_DISCONNECT_STOP_MS = 5000;
+// The three magnitude bits of the original commands arrive in reverse order.
+// This permutation is its own inverse, so it also decodes the signed legacy API.
+static constexpr uint8_t REVERSE_3[8] = {0, 4, 2, 6, 1, 5, 3, 7};
+// Ordered 14-step table assuming command bit 0x20 (+16 raw) adds one
+// intermediate step above each of the seven primary magnitude levels.
+static constexpr int MAX_ORDERED_STEP = 14;
+static constexpr int MAX_RAW_STEP = 100;
+static constexpr uint8_t ORDERED_14[15] = {
+    0, 4, 20, 2, 18, 6, 22, 1, 17, 5, 21, 3, 19, 7, 23,
+};
 
 void KC450TrainComponent::setup() {
   ESP_LOGCONFIG(TAG, "KC450 Train Transmitter initialized (default ID %02X:%02X:%02X)",
@@ -38,6 +48,7 @@ void KC450TrainComponent::setup() {
 
 void KC450TrainComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "KC450 Train Transmitter:");
+  ESP_LOGCONFIG(TAG, "  Throttle mapping: %s", this->ordered_throttle_ ? "ordered 14 levels" : "experimental raw");
   ESP_LOGCONFIG(TAG, "  Default Train ID: %02X:%02X:%02X",
                 this->default_id_[0], this->default_id_[1], this->default_id_[2]);
   ESP_LOGCONFIG(TAG, "  Full-scale ramp: %u ms", static_cast<unsigned>(this->ramp_time_ms_));
@@ -107,11 +118,14 @@ size_t KC450TrainComponent::encode_frame(const uint8_t *payload, size_t plen, ui
   return 3 + n;
 }
 
-uint8_t KC450TrainComponent::throttle_to_cmd(int throttle) {
-  // Experimental KC450 format: bits 7..1 magnitude, bit 0 forward.
-  // Stop is always 0x00, including when the selected direction is forward.
-  const int limited = std::clamp(throttle, -100, 100);
-  return static_cast<uint8_t>((std::abs(limited) << 1) | (limited > 0 ? 1 : 0));
+uint8_t KC450TrainComponent::throttle_to_cmd(int throttle, bool ordered) {
+  const int max_step = ordered ? MAX_ORDERED_STEP : MAX_RAW_STEP;
+  const int limited = std::clamp(throttle, -max_step, max_step);
+  int magnitude = std::abs(limited);
+  if (ordered) {
+    magnitude = ORDERED_14[magnitude];
+  }
+  return static_cast<uint8_t>((magnitude << 1) | (limited > 0 ? 1 : 0));
 }
 
 bool KC450TrainComponent::parse_train_id(const std::string &hex, uint8_t out[3]) {
@@ -283,13 +297,15 @@ void KC450TrainComponent::connect(const std::string &train_id_hex) {
 void KC450TrainComponent::set_speed(int speed, bool reverse, const std::string &train_id_hex) {
   this->apply_train_id_(train_id_hex);
   this->reverse_ = reverse;
-  this->request_speed_(std::clamp(speed, 0, 100));
+  this->request_speed_(std::clamp(speed, 0, this->max_step_()));
 }
 
 void KC450TrainComponent::set_target_throttle(int target, const std::string &train_id_hex) {
   // Keep the existing signed API's command bytes, including its saturation at +/-7.
   target = std::clamp(target, -7, 7);
-  this->set_speed(std::abs(target), target == 0 ? this->reverse_ : target < 0, train_id_hex);
+  const int raw = std::abs(target);
+  const int speed = this->ordered_throttle_ ? (raw == 0 ? 0 : REVERSE_3[raw] * 2 - 1) : raw;
+  this->set_speed(speed, target == 0 ? this->reverse_ : target < 0, train_id_hex);
 }
 
 void KC450TrainComponent::stop() {
@@ -319,7 +335,7 @@ void KC450TrainComponent::request_speed_(int speed) {
   this->connecting_ = false;
   this->estop_hold_until_ms_ = 0;
   ESP_LOGI(TAG, "Requested throttle=%d effective=%s target CMD=0x%02X", speed,
-           speed == 0 ? "stop" : (backwards ? "reverse" : "forward"), throttle_to_cmd(target));
+           speed == 0 ? "stop" : (backwards ? "reverse" : "forward"), throttle_to_cmd(target, this->ordered_throttle_));
 
   if (target != this->target_step_) {
     this->target_step_ = target;
@@ -332,7 +348,7 @@ void KC450TrainComponent::request_speed_(int speed) {
       this->ramp_delay_ms_ = this->deadband_ms_ - stationary_ms;
   }
   if (this->current_step_ == target) {
-    this->send_command_(throttle_to_cmd(target));
+    this->send_command_(throttle_to_cmd(target, this->ordered_throttle_));
     if (target == 0) this->idle_since_ms_ = now;
   }
   this->publish_speed_();
@@ -346,7 +362,7 @@ void KC450TrainComponent::advance_ramp_(uint32_t now) {
   const int start = this->ramp_start_step_;
   const int end = start * this->target_step_ < 0 ? 0 : this->target_step_;
   const uint32_t travel_ms = std::min(elapsed - this->ramp_delay_ms_, this->ramp_time_ms_);
-  const int distance = static_cast<int>((100ULL * travel_ms) / this->ramp_time_ms_);
+  const int distance = static_cast<int>((static_cast<uint64_t>(this->max_step_()) * travel_ms) / this->ramp_time_ms_);
   const int next = start + std::clamp(end - start, -distance, distance);
   if (next == this->current_step_) return;
   if (next != end && now - this->last_update_ms_ < RAMP_UPDATE_MS) return;
@@ -359,9 +375,13 @@ void KC450TrainComponent::advance_ramp_(uint32_t now) {
     this->ramp_started_ms_ = now;
     this->ramp_delay_ms_ = this->deadband_ms_;
   }
+  const uint8_t previous_cmd = throttle_to_cmd(this->current_step_, this->ordered_throttle_);
+  const uint8_t next_cmd = throttle_to_cmd(next, this->ordered_throttle_);
   this->current_step_ = next;
+  // Let an unchanged advertisement run. Always reissue the final target.
+  if (previous_cmd == next_cmd && next != end) return;
   this->last_update_ms_ = now;
-  this->send_command_(throttle_to_cmd(next));
+  this->send_command_(next_cmd);
 }
 
 void KC450TrainComponent::emergency_stop(const std::string &train_id_hex) {
